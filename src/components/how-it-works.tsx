@@ -1,97 +1,94 @@
 "use client";
 
 import React from "react";
-import { Upload, FileText, Brain, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 
-const steps = [
+const STEPS = [
   {
-    icon: <Upload className="h-6 w-6" />,
-    title: "Upload CV",
-    description:
-      "Drag & drop or select your CV file. We support PDF, DOCX, and TXT formats.",
+    num: "1",
+    title: "Add your API key once",
+    detail:
+      "Paste a Google AI Studio key for Gemini or an OpenRouter key. It remains in this browser.",
+    spec: "localStorage only",
   },
   {
-    icon: <FileText className="h-6 w-6" />,
-    title: "Add Job Details",
-    description:
-      "Enter the job title, position, description, and key responsibilities for comparison.",
+    num: "2",
+    title: "Paste the target posting",
+    detail:
+      "Include the role title, required stack, and day-to-day responsibilities you want checked.",
+    spec: "up to 30,000 chars",
   },
   {
-    icon: <Brain className="h-6 w-6" />,
-    title: "AI Analysis",
-    description:
-      "Our AI automatically compares your CV against the job requirements and generates insights.",
+    num: "3",
+    title: "Attach a text-based PDF",
+    detail:
+      "Drop your exported resume PDF. Go extracts text in memory and writes the file to your folder.",
+    spec: "3.00 MB max PDF",
   },
   {
-    icon: <CheckCircle2 className="h-6 w-6" />,
-    title: "Get Feedback",
-    description:
-      "Receive a structured report with actionable insights, skill gaps, and optimization tips.",
+    num: "4",
+    title: "Read the diff beside your PDF",
+    detail:
+      "Inspect your score reading, missing keywords, and numbered line edits next to the document.",
+    spec: "10 saved slots",
   },
 ];
 
 export function HowItWorks() {
   return (
-    <section className="py-24 bg-slate-50 dark:bg-slate-900/30">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center mb-16 space-y-4">
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground dark:text-white">
-            How It
-            <span className="bg-linear-to-r from-primary to-blue-600 bg-clip-text text-transparent">
-              {" "}
-              Works
-            </span>
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Get started in minutes with our simple 4-step process.
+    <section
+      id="how-it-works"
+      className="py-[var(--section-gap-s)] bg-[var(--color-paper)]"
+    >
+      <div className="hm-container space-y-12">
+        <div className="space-y-3">
+          <h2>Four steps from PDF to edit list.</h2>
+          <p className="lead">
+            Each run executes one stateless model call and commits the result in
+            a single PostgreSQL transaction.
           </p>
         </div>
 
-        {/* Steps */}
-        <div className="relative">
-          {/* Connecting Line (Desktop) */}
-          <div className="hidden lg:block absolute top-24 left-0 right-0 h-0.5 bg-linear-to-r from-transparent via-slate-300 dark:via-slate-700 to-transparent"></div>
+        {/* Full-width 12-column ruled <ol> rows */}
+        <ol className="list-none p-0 m-0 border-t border-[var(--color-rule)]">
+          {STEPS.map((item) => (
+            <li
+              key={item.num}
+              className="py-6 border-b border-[var(--color-rule)] grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-baseline"
+            >
+              <span className="md:col-span-1 measured text-person">
+                {item.num}
+              </span>
+              <h3 className="md:col-span-4 !text-xl">{item.title}</h3>
+              <p className="md:col-span-5 text-sm sm:text-base text-muted-ink">
+                {item.detail}
+              </p>
+              <span className="md:col-span-2 md:text-right measured text-instrument">
+                {item.spec}
+              </span>
+            </li>
+          ))}
+        </ol>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {steps.map((step, index) => (
-              <StepCard key={index} {...step} index={index} />
-            ))}
+        {/* Quiet closing action row */}
+        <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <p className="text-base text-lede-ink">
+            Have a job posting open? Run your first check in under thirty
+            seconds.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/analyze"
+              className="c-btn c-btn--primary c-btn--lg"
+            >
+              Analyze a CV
+            </Link>
+            <Link href="/docs" className="c-btn c-btn--lg">
+              Read setup guide
+            </Link>
           </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function StepCard({
-  icon,
-  title,
-  description,
-  index,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  index: number;
-}) {
-  return (
-    <div className="relative">
-      {/* Step Number */}
-      <div className="absolute -top-4 -left-4 h-10 w-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-lg shadow-lg z-10">
-        {index + 1}
-      </div>
-
-      {/* Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 pt-8 h-full hover:shadow-xl hover:shadow-slate-950/5 dark:hover:shadow-slate-950/20 transition-all duration-300">
-        <div className="h-14 w-14 rounded-xl bg-primary/10 dark:bg-primary/20 flex items-center justify-center text-primary mb-4">
-          {icon}
-        </div>
-        <h3 className="text-xl font-semibold text-foreground dark:text-white mb-3">
-          {title}
-        </h3>
-        <p className="text-muted-foreground leading-relaxed">{description}</p>
-      </div>
-    </div>
   );
 }

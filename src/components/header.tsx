@@ -1,86 +1,208 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
-import { Brain, LogOut, User, FileText, History, BookOpen } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 
+export function toggleConsoleColourway() {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const current = root.getAttribute("data-colourway") || "graphite";
+  const next = current === "paper" ? "graphite" : "paper";
+  root.setAttribute("data-colourway", next);
+  try {
+    window.localStorage.setItem("cv_console_colourway", next);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function Header() {
+  const pathname = usePathname();
+  const router = useRouter();
   const { isAuthenticated, isLoading, user, logout } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  async function handleLogout() {
+    try {
+      await logout();
+      setMobileOpen(false);
+      toast.success("Signed out.");
+      router.push("/");
+      router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sign out failed.");
+    }
+  }
+
+  const linkClass = (href: string) =>
+    `text-sm transition-colors ${
+      pathname === href
+        ? "text-[var(--color-ink)]"
+        : "text-muted-ink hover:text-[var(--color-ink)]"
+    }`;
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-200/50 dark:border-slate-700/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-              <Brain className="h-5 w-5 text-primary-foreground" />
-            </div>
-            <span className="font-bold text-xl text-foreground dark:text-white">
-              Review Cv
-            </span>
-          </Link>
+    <header className="sticky top-0 z-[var(--z-sticky-nav)] w-full border-b border-[var(--color-rule)] bg-[var(--color-paper)]">
+      <div className="hm-container">
+        <div className="flex items-center justify-between h-16 gap-6">
+          <div className="flex items-center gap-8 min-w-0">
+            <Link
+              href="/"
+              aria-label="CV Analyzer home"
+              className="text-base font-medium tracking-[-0.02em] text-[var(--color-ink)] no-underline shrink-0"
+            >
+              CV Analyzer
+            </Link>
 
-          {/* Auth Button */}
-          <div className="flex items-center gap-4">
+            <nav
+              aria-label="Primary"
+              className="hidden md:flex items-center gap-6"
+            >
+              {isAuthenticated && (
+                <>
+                  <Link href="/analyze" className={linkClass("/analyze")}>
+                    Analyze
+                  </Link>
+                  <Link href="/analyses" className={linkClass("/analyses")}>
+                    History
+                  </Link>
+                </>
+              )}
+              <Link href="/docs" className={linkClass("/docs")}>
+                Documentation
+              </Link>
+            </nav>
+          </div>
+
+          {/* Right edge actions */}
+          <div className="hidden md:flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleConsoleColourway}
+              aria-label="Switch between graphite and paper colourway"
+              className="c-btn h-9 min-h-9 px-3"
+            >
+              <span>Theme</span>
+            </button>
+
             {isLoading ? (
-              <div className="h-8 w-8 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" />
+              <span
+                className="measured text-muted-ink px-2"
+                aria-hidden="true"
+              >
+                …
+              </span>
             ) : isAuthenticated ? (
               <>
-                <Link
-                  href="/analyze"
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-foreground dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                >
-                  <FileText className="h-4 w-4" />
-                  <span>Analyze CV</span>
-                </Link>
-                <Link
-                  href="/analyses"
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-foreground dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                >
-                  <History className="h-4 w-4" />
-                  <span>History</span>
-                </Link>
-                <Link
-                  href="/docs"
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-foreground dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                >
-                  <BookOpen className="h-4 w-4" />
-                  <span>Docs</span>
-                </Link>
+                <span className="measured text-person max-w-48 truncate px-2">
+                  {user?.email}
+                </span>
                 <button
-                  onClick={async () => {
-                    try {
-                      await logout();
-                      toast.success("Logged out successfully");
-                      window.location.href = "/";
-                    } catch (error) {
-                      toast.error(
-                        error instanceof Error
-                          ? error.message
-                          : "Logout failed",
-                      );
-                    }
-                  }}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-foreground dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
+                  type="button"
+                  onClick={handleLogout}
+                  className="c-btn h-9 min-h-9 px-3.5"
                 >
-                  <User className="h-4 w-4" />
-                  <span>Logout</span>
-                  <LogOut className="h-4 w-4" />
+                  Sign out
                 </button>
               </>
             ) : (
-              <Link
-                href="/login"
-                className="bg-primary flex items-center justify-center hover:bg-primary/90 text-primary-foreground h-9 px-4 rounded-lg font-semibold text-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
-              >
-                Sign In
+              <Link href="/login" className="c-btn h-9 min-h-9 px-4">
+                Sign in
               </Link>
             )}
           </div>
+
+          {/* Mobile menu button */}
+          <div className="flex md:hidden items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleConsoleColourway}
+              aria-label="Switch colourway"
+              className="c-btn h-10 min-h-10 px-3"
+            >
+              Theme
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-expanded={mobileOpen}
+              aria-label={
+                mobileOpen ? "Close navigation menu" : "Open navigation menu"
+              }
+              className="c-btn h-10 min-h-10 w-10 px-0"
+            >
+              {mobileOpen ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {mobileOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="md:hidden border-t border-[var(--color-rule)] py-4 flex flex-col gap-3"
+          >
+            {isAuthenticated ? (
+              <>
+                {user?.email && (
+                  <p className="measured text-person truncate">{user.email}</p>
+                )}
+                <Link
+                  href="/analyze"
+                  onClick={() => setMobileOpen(false)}
+                  className="py-1.5 text-sm text-[var(--color-ink)] no-underline"
+                >
+                  Analyze
+                </Link>
+                <Link
+                  href="/analyses"
+                  onClick={() => setMobileOpen(false)}
+                  className="py-1.5 text-sm text-[var(--color-ink)] no-underline"
+                >
+                  History
+                </Link>
+                <Link
+                  href="/docs"
+                  onClick={() => setMobileOpen(false)}
+                  className="py-1.5 text-sm text-[var(--color-ink)] no-underline"
+                >
+                  Documentation
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="c-btn w-full mt-1"
+                >
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/docs"
+                  onClick={() => setMobileOpen(false)}
+                  className="py-1.5 text-sm text-[var(--color-ink)] no-underline"
+                >
+                  Documentation
+                </Link>
+                <Link
+                  href="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className="c-btn c-btn--primary w-full"
+                >
+                  Sign in
+                </Link>
+              </>
+            )}
+          </nav>
+        )}
       </div>
     </header>
   );

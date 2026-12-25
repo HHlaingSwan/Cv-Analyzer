@@ -4,7 +4,6 @@ import { useAuthStore } from "@/store/auth-store";
 export function useAuth() {
   const {
     user,
-    session,
     isLoading,
     error,
     isAuthenticated,
@@ -12,9 +11,6 @@ export function useAuth() {
     login,
     signup,
     logout,
-    signInWithOAuth,
-    signInWithMagicLink,
-    verifyOtp,
     reset,
   } = useAuthStore();
 
@@ -34,16 +30,12 @@ export function useAuth() {
 
   return {
     user,
-    session,
     isLoading,
     error,
     isAuthenticated,
     login,
     signup,
     logout,
-    signInWithOAuth,
-    signInWithMagicLink,
-    verifyOtp,
     reset,
   };
 }

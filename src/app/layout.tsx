@@ -1,26 +1,41 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { Atkinson_Hyperlegible_Mono, Host_Grotesk } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Toaster } from "react-hot-toast";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const hostGrotesk = Host_Grotesk({
   subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-host",
+  display: "swap",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const atkinsonMono = Atkinson_Hyperlegible_Mono({
   subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-atkinson-mono",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Review Cv - AI-Powered CV Analysis for Smarter Hiring",
+  title: "CV Analyzer, resume against the role",
   description:
-    "Transform your hiring workflow with intelligent CV analysis. Extract insights, match candidates, and make better decisions faster with AI-powered tools.",
+    "Compare a PDF resume against a job description on your own Gemini or OpenRouter API key, stored in per-account folders on a Go backend.",
 };
+
+const colourwayScript = `
+(function() {
+  try {
+    var saved = localStorage.getItem('cv_console_colourway');
+    if (saved === 'paper') {
+      document.documentElement.setAttribute('data-colourway', 'paper');
+    } else {
+      document.documentElement.setAttribute('data-colourway', 'graphite');
+    }
+  } catch (e) {}
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -30,18 +45,28 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={cn(
-        "h-full",
-        "antialiased",
-        geistSans.variable,
-        geistMono.variable,
-        "font-sans",
-        inter.variable,
-      )}
+      data-colourway="graphite"
+      suppressHydrationWarning
+      className={cn("h-full", hostGrotesk.variable, atkinsonMono.variable)}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: colourwayScript }} />
+      </head>
       <body className="min-h-full flex flex-col">
         {children}
-        <Toaster position="top-right" />
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            style: {
+              background: "var(--color-paper-2)",
+              color: "var(--color-ink)",
+              border: "1px solid var(--color-rule-2)",
+              borderRadius: "6px",
+              boxShadow: "none",
+              fontSize: "0.875rem",
+            },
+          }}
+        />
       </body>
     </html>
   );

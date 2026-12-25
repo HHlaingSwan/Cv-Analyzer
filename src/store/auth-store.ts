@@ -1,246 +1,164 @@
 import { create } from "zustand";
-import { User, Session } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
+
+export interface AppUser {
+  id: string;
+  email: string;
+  created_at?: string;
+}
 
 interface AuthState {
-  user: User | null;
-  session: Session | null;
+  user: AppUser | null;
   isLoading: boolean;
   error: string | null;
   isAuthenticated: boolean;
-  setUser: (user: User | null) => void;
-  setSession: (session: Session | null) => void;
-  setLoading: (loading: boolean) => void;
-  setError: (error: string | null) => void;
-  reset: () => void;
-  initialize: () => Promise<(() => void) | undefined>;
+  hasInitialized: boolean;
+  initialize: () => Promise<() => void>;
   login: (email: string, password: string) => Promise<void>;
   signup: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  signInWithOAuth: (provider: "google") => Promise<void>;
-  signInWithMagicLink: (email: string) => Promise<void>;
-  verifyOtp: (email: string, token: string) => Promise<void>;
+  reset: () => void;
 }
 
-const initialState = {
+let inflightInit: Promise<void> | null = null;
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
-  session: null,
   isLoading: true,
   error: null,
   isAuthenticated: false,
-};
+  hasInitialized: false,
 
-export const useAuthStore = create<AuthState>((set, get) => ({
-  ...initialState,
-
-  setUser: (user) => set({ user, isAuthenticated: !!user }),
-  setSession: (session) => set({ session }),
-  setLoading: (isLoading) => set({ isLoading }),
-  setError: (error) => set({ error }),
-
-  reset: () => set(initialState),
+  reset: () =>
+    set({
+      user: null,
+      isLoading: false,
+      error: null,
+      isAuthenticated: false,
+      hasInitialized: false,
+    }),
 
   initialize: async () => {
-    try {
-      const supabase = createClient();
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+    if (get().hasInitialized) {
+      return () => {};
+    }
 
-      if (session) {
-        set({
-          user: session.user,
-          session,
-          isAuthenticated: true,
-          isLoading: false,
-        });
-      } else {
-        set({
-          user: null,
-          session: null,
-          isAuthenticated: false,
-          isLoading: false,
-        });
-      }
-
-      // Listen to auth state changes
-      const {
-        data: { subscription },
-      } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session) {
-          set({
-            user: session.user,
-            session,
-            isAuthenticated: true,
-            isLoading: false,
+    if (!inflightInit) {
+      inflightInit = (async () => {
+        try {
+          const res = await fetch("/api/auth/me", {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
           });
-        } else {
+          if (!res.ok) {
+            set({
+              user: null,
+              isAuthenticated: false,
+              isLoading: false,
+              hasInitialized: true,
+            });
+            return;
+          }
+          const data = (await res.json()) as { user: AppUser | null };
+          set({
+            user: data.user ?? null,
+            isAuthenticated: Boolean(data.user),
+            isLoading: false,
+            hasInitialized: true,
+          });
+        } catch {
           set({
             user: null,
-            session: null,
             isAuthenticated: false,
             isLoading: false,
+            hasInitialized: true,
           });
+        } finally {
+          inflightInit = null;
         }
-      });
-
-      return () => subscription.unsubscribe();
-    } catch (error) {
-      set({
-        error:
-          error instanceof Error ? error.message : "Failed to initialize auth",
-        isLoading: false,
-      });
+      })();
     }
+
+    await inflightInit;
+    return () => {};
   },
 
   login: async (email: string, password: string) => {
+    set({ isLoading: true, error: null });
     try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email, password }),
       });
-
-      if (error) throw error;
-
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AppUser;
+        error?: string;
+      };
+      if (!res.ok || !data.user) {
+        throw new Error(data.error || "Invalid email or password.");
+      }
       set({
         user: data.user,
-        session: data.session,
         isAuthenticated: true,
         isLoading: false,
+        hasInitialized: true,
+        error: null,
       });
     } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "Login failed",
-        isLoading: false,
-      });
+      const msg = error instanceof Error ? error.message : "Sign in failed.";
+      set({ error: msg, isLoading: false });
       throw error;
     }
   },
 
   signup: async (email: string, password: string) => {
+    set({ isLoading: true, error: null });
     try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email, password }),
       });
-
-      if (error) throw error;
-
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AppUser;
+        error?: string;
+      };
+      if (!res.ok || !data.user) {
+        throw new Error(data.error || "Could not create account.");
+      }
       set({
         user: data.user,
-        session: data.session,
-        isAuthenticated: !!data.session,
+        isAuthenticated: true,
         isLoading: false,
+        hasInitialized: true,
+        error: null,
       });
     } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "Signup failed",
-        isLoading: false,
-      });
+      const msg = error instanceof Error ? error.message : "Registration failed.";
+      set({ error: msg, isLoading: false });
       throw error;
     }
   },
 
   logout: async () => {
+    set({ isLoading: true, error: null });
     try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { error } = await supabase.auth.signOut();
-
-      if (error) throw error;
-
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
       set({
         user: null,
-        session: null,
         isAuthenticated: false,
         isLoading: false,
+        hasInitialized: true,
       });
     } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "Logout failed",
-        isLoading: false,
-      });
-      throw error;
-    }
-  },
-
-  signInWithOAuth: async (provider: "google") => {
-    try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback`,
-        },
-      });
-
-      if (error) throw error;
-
-      if (data.url) {
-        window.location.href = data.url;
-      }
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "OAuth failed",
-        isLoading: false,
-      });
-      throw error;
-    }
-  },
-
-  signInWithMagicLink: async (email: string) => {
-    try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: {
-          emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback`,
-        },
-      });
-
-      if (error) throw error;
-
-      set({ isLoading: false });
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "Magic link failed",
-        isLoading: false,
-      });
-      throw error;
-    }
-  },
-
-  verifyOtp: async (email: string, token: string) => {
-    try {
-      set({ isLoading: true, error: null });
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token,
-        type: "signup",
-      });
-
-      if (error) throw error;
-
-      set({
-        user: data.user,
-        session: data.session,
-        isAuthenticated: true,
-        isLoading: false,
-      });
-    } catch (error) {
-      set({
-        error:
-          error instanceof Error ? error.message : "OTP verification failed",
-        isLoading: false,
-      });
+      const msg = error instanceof Error ? error.message : "Sign out failed.";
+      set({ error: msg, isLoading: false });
       throw error;
     }
   },

@@ -1,54 +1,43 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getAnalysisById, deleteAnalysis } from "../actions";
-import { AnalysisResult } from "@/lib/ai/openrouter";
-import {
-  ArrowLeft,
-  Trash2,
-  Share2,
-  TrendingUp,
-  TrendingDown,
-  AlertCircle,
-  CheckCircle,
-  XCircle,
-  Lightbulb,
-  Menu,
-  Save,
-  X,
-} from "lucide-react";
 import toast from "react-hot-toast";
-import { useAuth } from "@/hooks/use-auth";
 import { Document, Page, pdfjs } from "react-pdf";
+import { Header } from "@/components/header";
+import { useAuth } from "@/hooks/use-auth";
+import type { AnalysisResult } from "@/lib/ai/openrouter";
 
-// Set up PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+
+interface AnalysisRecord {
+  id: string;
+  job_title: string;
+  job_description: string;
+  cv_file_url: string;
+  analysis_result: AnalysisResult;
+  overall_score: number;
+  created_at: string;
+}
 
 export default function AnalysisDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
-  const [analysis, setAnalysis] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
 
-  const loadAnalysis = async () => {
-    try {
-      const data = await getAnalysisById(params.id as string);
-      setAnalysis(data);
-      setResult(data.analysis_result as AnalysisResult);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to load analysis",
-      );
-      router.push("/analyses");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [analysis, setAnalysis] = useState<AnalysisRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [numPages, setNumPages] = useState<number>(1);
+  const [pageNumber, setPageNumber] = useState<number>(1);
+  const [diffTab, setDiffTab] = useState<"skills" | "keywords">("skills");
+
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const [previewWidth, setPreviewWidth] = useState<number>(500);
+
+  const analysisId = params.id as string;
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -57,395 +46,434 @@ export default function AnalysisDetailPage() {
   }, [isAuthenticated, isLoading, router]);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadAnalysis();
-    }
-  }, [params.id, isAuthenticated]);
+    if (!isAuthenticated || !analysisId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/analyses/${analysisId}`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          analysis?: AnalysisRecord;
+          error?: string;
+        };
+        if (!res.ok || !data.analysis) {
+          throw new Error(data.error || "Failed to load evaluation.");
+        }
+        if (!cancelled) {
+          setAnalysis(data.analysis);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Failed to load evaluation.",
+          );
+          router.push("/analyses");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisId, isAuthenticated, router]);
+
+  useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const measured = Math.floor(el.clientWidth);
+      if (measured > 0) {
+        setPreviewWidth(Math.max(220, measured - 2));
+      }
+    };
+
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, analysis]);
+
+  const cvFileUrl = analysis?.cv_file_url ?? "";
+  const pdfFileSource = useMemo(() => {
+    if (!cvFileUrl) return null;
+    return {
+      url: cvFileUrl,
+      withCredentials: true,
+    };
+  }, [cvFileUrl]);
 
   const handleDelete = async () => {
-    if (!confirm("Are you sure you want to delete this analysis?")) return;
+    if (
+      !analysis ||
+      !window.confirm(`Delete “${analysis.job_title}” and its stored PDF?`)
+    ) {
+      return;
+    }
 
+    setDeleting(true);
     try {
-      await deleteAnalysis(params.id as string);
-      toast.success("Analysis deleted");
+      const res = await fetch(`/api/analyses/${analysis.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete evaluation.");
+      }
+      toast.success("Evaluation deleted.");
       router.push("/analyses");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to delete analysis",
+        error instanceof Error ? error.message : "Failed to delete evaluation.",
       );
+      setDeleting(false);
     }
-  };
-
-  const onDocumentLoadSuccess = () => {
-    setPdfError(null);
-  };
-
-  const onDocumentLoadError = (error: Error) => {
-    console.error("PDF load error:", error);
-    setPdfError("Failed to load PDF preview");
-  };
-
-  const getScoreColor = (score: number) => {
-    if (score >= 90) return "text-green-600 dark:text-green-400";
-    if (score >= 75) return "text-blue-600 dark:text-blue-400";
-    if (score >= 60) return "text-yellow-600 dark:text-yellow-400";
-    if (score >= 40) return "text-orange-600 dark:text-orange-400";
-    return "text-red-600 dark:text-red-400";
-  };
-
-  const getScoreBg = (score: number) => {
-    if (score >= 90) return "bg-green-100 dark:bg-green-950/30";
-    if (score >= 75) return "bg-blue-100 dark:bg-blue-950/30";
-    if (score >= 60) return "bg-yellow-100 dark:bg-yellow-950/30";
-    if (score >= 40) return "bg-orange-100 dark:bg-orange-950/30";
-    return "bg-red-100 dark:bg-red-950/30";
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" />
+      <div className="min-h-screen flex flex-col">
+        <Header />
+        <div className="flex-1 flex items-center justify-center">
+          <p className="measured text-muted-ink">Loading record…</p>
+        </div>
       </div>
     );
   }
+
+  const result = analysis?.analysis_result;
 
   if (!analysis || !result) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <p className="text-muted-foreground">Analysis not found</p>
+      <div className="min-h-screen flex flex-col">
+        <Header />
+        <div className="flex-1 flex items-center justify-center p-4">
+          <p className="text-muted-ink">Evaluation record not found.</p>
+        </div>
       </div>
     );
   }
 
-  const menuItems = [
-    {
-      icon: ArrowLeft,
-      label: "Back",
-      action: () => {
-        router.back();
-        setMenuOpen(false);
-      },
-    },
-    {
-      icon: Save,
-      label: "Save",
-      action: () => {
-        setMenuOpen(false);
-        toast.success("Saved successfully!");
-      },
-    },
-    {
-      icon: Share2,
-      label: "Share",
-      action: () => {
-        setMenuOpen(false);
-        toast.success("Share feature coming soon!");
-      },
-    },
-    {
-      icon: Trash2,
-      label: "Delete",
-      action: () => {
-        handleDelete();
-        setMenuOpen(false);
-      },
-      color: "text-destructive",
-      borderColor: "border-destructive/50",
-    },
-  ];
+  const activeMatched =
+    diffTab === "skills" ? result.skills.matched : result.keywords.matched;
+  const activeMissing =
+    diffTab === "skills" ? result.skills.missing : result.keywords.missing;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Main Content */}
-      <div className=" max-w-7xl  mx-auto px-4 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Left: CV Download */}
-          <div className="lg:sticky  lg:top-0 lg:self-start">
-            <div className="bg-card rounded-xl border border-border overflow-hidden">
-              <div className="p-4 border-b border-border">
-                <h3 className="font-semibold text-foreground dark:text-white">
-                  Your CV
-                </h3>
+    <div className="min-h-screen flex flex-col">
+      <Header />
+
+      {/* Record Action Bar */}
+      <div className="border-b border-[var(--color-rule)] bg-[var(--color-paper)]">
+        <div className="hm-container py-5 flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <Link
+              href="/analyses"
+              className="text-xs text-muted-ink c-link inline-block"
+            >
+              Back to saved evaluations
+            </Link>
+            <h1 className="!text-2xl sm:!text-3xl truncate">
+              {analysis.job_title}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {analysis.cv_file_url && (
+              <a
+                href={`${analysis.cv_file_url}?download=1`}
+                className="c-btn h-10 min-h-10 px-3.5"
+              >
+                Download PDF
+              </a>
+            )}
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDelete}
+              className="c-btn h-10 min-h-10 px-3.5"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Split Workspace */}
+      <main className="flex-1 hm-container py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left 5 columns: Sticky PDF Document Panel */}
+          <div className="lg:col-span-5 lg:sticky lg:top-20 min-w-0">
+            <div className="panels">
+              <div className="px-4 py-3 flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-[var(--color-ink)]">
+                  Uploaded PDF
+                </span>
+                {numPages > 1 ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pageNumber <= 1}
+                      onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+                      aria-label="Previous PDF page"
+                      className="c-btn h-7 min-h-7 px-2 text-xs"
+                    >
+                      Prev
+                    </button>
+                    <span className="measured text-instrument">
+                      {pageNumber} / {numPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageNumber >= numPages}
+                      onClick={() =>
+                        setPageNumber((p) => Math.min(numPages, p + 1))
+                      }
+                      aria-label="Next PDF page"
+                      className="c-btn h-7 min-h-7 px-2 text-xs"
+                    >
+                      Next
+                    </button>
+                  </div>
+                ) : (
+                  <span className="measured text-muted-ink">Page 1</span>
+                )}
               </div>
-              <div className="p-4">
-                {analysis.cv_file_url ? (
-                  <div className="w-full rounded-lg overflow-hidden border border-border">
-                    {pdfError ? (
-                      <div className="aspect-8.5/11 bg-muted rounded-lg flex items-center justify-center">
-                        <p className="text-muted-foreground">{pdfError}</p>
+
+              <div className="p-3 cell-deep">
+                <div
+                  ref={previewContainerRef}
+                  className="w-full rounded-[var(--radius-pill)] border border-[var(--color-rule)] pdf-sheet overflow-hidden flex items-center justify-center min-h-80"
+                >
+                  {pdfFileSource ? (
+                    pdfError ? (
+                      <div className="p-8 text-center text-sm text-muted-ink">
+                        {pdfError}
                       </div>
                     ) : (
                       <Document
-                        file={analysis.cv_file_url}
-                        onLoadSuccess={onDocumentLoadSuccess}
-                        onLoadError={onDocumentLoadError}
+                        file={pdfFileSource}
+                        onLoadSuccess={({ numPages: loadedPages }) => {
+                          setPdfError(null);
+                          setNumPages(loadedPages || 1);
+                          setPageNumber(1);
+                        }}
+                        onLoadError={() =>
+                          setPdfError("Could not render PDF preview.")
+                        }
                         loading={
-                          <div className="aspect-8.5/11 bg-muted rounded-lg flex items-center justify-center">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+                          <div className="py-20">
+                            <p className="measured text-muted-ink">
+                              Rendering PDF…
+                            </p>
                           </div>
                         }
                       >
                         <Page
-                          pageNumber={1}
-                          width={600}
+                          pageNumber={pageNumber}
+                          width={previewWidth}
                           renderTextLayer={false}
                           renderAnnotationLayer={false}
                         />
                       </Document>
-                    )}
-                  </div>
-                ) : (
-                  <div className="aspect-8.5/11 bg-muted rounded-lg flex items-center justify-center">
-                    <p className="text-muted-foreground">
-                      CV preview not available
-                    </p>
-                  </div>
-                )}
+                    )
+                  ) : (
+                    <div className="p-8 text-center text-sm text-muted-ink">
+                      PDF preview unavailable.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Right: Analysis Results */}
-          <div className="space-y-6 ">
-            {/* Overall Score */}
-            <div
-              className={`${getScoreBg(result.overall_score)} rounded-xl p-6`}
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-semibold text-foreground dark:text-white">
-                  Overall Score
-                </h3>
-                <div
-                  className={`text-4xl font-bold ${getScoreColor(result.overall_score)}`}
-                >
-                  {result.overall_score}/100
+          {/* Right 7 columns: Console Reading & Diff Panels */}
+          <div className="lg:col-span-7 space-y-8 min-w-0">
+            {/* 1. Primary Instrument Reading Panel */}
+            <section aria-label="Overall reading" className="panels">
+              <div className="p-6 space-y-4">
+                <p className="text-xs font-medium text-muted-ink">
+                  Overall match reading
+                </p>
+                <div className="flex items-baseline gap-3">
+                  <span className="reading">{result.overall_score}</span>
+                  <span className="measured text-muted-ink">/ 100</span>
                 </div>
+                <p className="text-base text-lede-ink leading-relaxed">
+                  {result.summary}
+                </p>
               </div>
-              <p className="text-foreground dark:text-white">
-                {result.summary}
-              </p>
-            </div>
 
-            {/* Skills */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4 flex items-center gap-2">
-                <CheckCircle className="h-5 w-5 text-green-500" />
-                Skills Analysis
-              </h3>
-              <div className="mb-4">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-muted-foreground">
-                    Match Score
-                  </span>
-                  <span className="text-sm font-medium text-foreground dark:text-white">
+              <div className="grid grid-cols-3 gap-[var(--rule-hair)] bg-[var(--color-rule)]">
+                <div className="px-5 py-3.5 space-y-1">
+                  <p className="text-xs text-muted-ink">Skills coverage</p>
+                  <p className="measured text-instrument">
                     {result.skills.score}%
-                  </span>
+                  </p>
                 </div>
-                <div className="w-full bg-muted rounded-full h-2">
-                  <div
-                    className="bg-primary h-2 rounded-full transition-all"
-                    style={{ width: `${result.skills.score}%` }}
-                  />
+                <div className="px-5 py-3.5 space-y-1">
+                  <p className="text-xs text-muted-ink">Relevant years</p>
+                  <p className="measured text-[var(--color-ink)]">
+                    {result.experience.years}&nbsp;yr
+                  </p>
+                </div>
+                <div className="px-5 py-3.5 space-y-1">
+                  <p className="text-xs text-muted-ink">Recorded</p>
+                  <p className="measured text-person">
+                    {new Date(analysis.created_at).toISOString().slice(0, 10)}
+                  </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-green-600 dark:text-green-400 mb-2">
-                    Matched Skills
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {result.skills.matched.map((skill, i) => (
-                      <span
-                        key={i}
-                        className="px-3 py-1 bg-green-100 dark:bg-green-950/30 text-green-700 dark:text-green-400 rounded-full text-xs"
-                      >
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-red-600 dark:text-red-400 mb-2">
-                    Missing Skills
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {result.skills.missing.map((skill, i) => (
-                      <span
-                        key={i}
-                        className="px-3 py-1 bg-red-100 dark:bg-red-950/30 text-red-700 dark:text-red-400 rounded-full text-xs"
-                      >
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            </section>
 
-            {/* Experience */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4 flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-blue-500" />
-                Experience Analysis
-              </h3>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">
-                    Relevant Experience
+            {/* 2. Skills & Keyword Diff Table Panel */}
+            <section aria-label="Skills and keywords diff" className="panels">
+              <div
+                className="grid grid-cols-2 gap-[var(--rule-hair)] bg-[var(--color-rule)]"
+                role="tablist"
+                aria-label="Diff category"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={diffTab === "skills"}
+                  onClick={() => setDiffTab("skills")}
+                  className={`h-11 px-4 text-sm font-medium whitespace-nowrap cursor-pointer ${
+                    diffTab === "skills"
+                      ? "cell-cool"
+                      : "bg-[var(--color-paper-2)] text-muted-ink hover:text-[var(--color-ink)]"
+                  }`}
+                >
+                  Skills diff
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={diffTab === "keywords"}
+                  onClick={() => setDiffTab("keywords")}
+                  className={`h-11 px-4 text-sm font-medium whitespace-nowrap cursor-pointer ${
+                    diffTab === "keywords"
+                      ? "cell-cool"
+                      : "bg-[var(--color-paper-2)] text-muted-ink hover:text-[var(--color-ink)]"
+                  }`}
+                >
+                  Keyword diff
+                </button>
+              </div>
+
+              {activeMissing.map((term, idx) => (
+                <div
+                  key={`miss-${term}-${idx}`}
+                  className="px-5 py-3 row-minus grid grid-cols-12 gap-3 items-baseline text-sm"
+                >
+                  <span className="col-span-1 measured text-bad">−</span>
+                  <span className="col-span-7 text-[var(--color-ink)]">
+                    {term}
                   </span>
-                  <span className="text-sm font-medium text-foreground dark:text-white">
-                    {result.experience.years} years
+                  <span className="col-span-4 text-right measured text-bad">
+                    missing
                   </span>
                 </div>
-                <p className="text-sm text-foreground dark:text-white">
+              ))}
+
+              {activeMatched.map((term, idx) => (
+                <div
+                  key={`match-${term}-${idx}`}
+                  className="px-5 py-3 row-plus grid grid-cols-12 gap-3 items-baseline text-sm"
+                >
+                  <span className="col-span-1 measured text-ok">+</span>
+                  <span className="col-span-7 text-[var(--color-ink)]">
+                    {term}
+                  </span>
+                  <span className="col-span-4 text-right measured text-ok">
+                    present
+                  </span>
+                </div>
+              ))}
+
+              {activeMatched.length === 0 && activeMissing.length === 0 && (
+                <div className="px-5 py-4 text-sm text-muted-ink">
+                  No terms returned for this section.
+                </div>
+              )}
+            </section>
+
+            {/* 3. Experience & Strengths / Weaknesses Seam Panel */}
+            <section aria-label="Experience and findings" className="panels">
+              <div className="p-6 space-y-2.5">
+                <h2 className="!text-xl">Experience alignment</h2>
+                <p className="text-sm text-[var(--color-ink)] leading-relaxed">
                   {result.experience.relevance}
                 </p>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-ink leading-relaxed">
                   {result.experience.alignment}
                 </p>
               </div>
-            </div>
 
-            {/* Strengths */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4 flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-green-500" />
-                Strengths
-              </h3>
-              <ul className="space-y-2">
-                {result.strengths.map((strength, i) => (
-                  <li
-                    key={i}
-                    className="flex items-start gap-2 text-sm text-foreground dark:text-white"
-                  >
-                    <CheckCircle className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
-                    {strength}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Weaknesses */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4 flex items-center gap-2">
-                <TrendingDown className="h-5 w-5 text-red-500" />
-                Areas for Improvement
-              </h3>
-              <ul className="space-y-2">
-                {result.weaknesses.map((weakness, i) => (
-                  <li
-                    key={i}
-                    className="flex items-start gap-2 text-sm text-foreground dark:text-white"
-                  >
-                    <XCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
-                    {weakness}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Recommendations */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4 flex items-center gap-2">
-                <Lightbulb className="h-5 w-5 text-yellow-500" />
-                Recommendations
-              </h3>
-              <ul className="space-y-2">
-                {result.recommendations.map((recommendation, i) => (
-                  <li
-                    key={i}
-                    className="flex items-start gap-2 text-sm text-foreground dark:text-white"
-                  >
-                    <AlertCircle className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" />
-                    {recommendation}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Keywords */}
-            <div className="bg-card rounded-xl border border-border p-6">
-              <h3 className="font-semibold text-foreground dark:text-white mb-4">
-                Keyword Matching
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-green-600 dark:text-green-400 mb-2">
-                    Matched Keywords
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {result.keywords.matched.map((keyword, i) => (
-                      <span
-                        key={i}
-                        className="px-3 py-1 bg-green-100 dark:bg-green-950/30 text-green-700 dark:text-green-400 rounded-full text-xs"
-                      >
-                        {keyword}
-                      </span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-[var(--rule-hair)] bg-[var(--color-rule)]">
+                <div className="p-6 space-y-3">
+                  <h3 className="!text-base">Strengths</h3>
+                  <ul className="list-none p-0 m-0 space-y-2.5 text-sm">
+                    {result.strengths.map((item, idx) => (
+                      <li key={idx} className="flex items-baseline gap-2.5">
+                        <span className="measured text-ok shrink-0">+</span>
+                        <span className="text-lede-ink">{item}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-red-600 dark:text-red-400 mb-2">
-                    Missing Keywords
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {result.keywords.missing.map((keyword, i) => (
-                      <span
-                        key={i}
-                        className="px-3 py-1 bg-red-100 dark:bg-red-950/30 text-red-700 dark:text-red-400 rounded-full text-xs"
-                      >
-                        {keyword}
-                      </span>
+
+                <div className="p-6 space-y-3">
+                  <h3 className="!text-base">Gaps to address</h3>
+                  <ul className="list-none p-0 m-0 space-y-2.5 text-sm">
+                    {result.weaknesses.map((item, idx) => (
+                      <li key={idx} className="flex items-baseline gap-2.5">
+                        <span className="measured text-bad shrink-0">−</span>
+                        <span className="text-lede-ink">{item}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      {/* Upgraded Radial Menu - Right Side Slide-in */}
-      <div className="fixed bottom-20 left-10 z-10 radial-menu-container">
-        <div className="relative flex items-center">
-          {/* Main trigger button */}
-          <button
-            onClick={() => setMenuOpen(!menuOpen)}
-            className="relative z-20 w-12 h-12 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center shadow-lg transition-transform hover:scale-110 active:scale-95"
-          >
-            {menuOpen ? (
-              <X className="h-5 w-5" />
-            ) : (
-              <Menu className="h-5 w-5" />
-            )}
-          </button>
+            </section>
 
-          {/* Buttons container - right side with staggered animation */}
-          <div
-            className={`flex items-center gap-3 ml-4 ${
-              menuOpen ? "opacity-100 visible" : "opacity-0 invisible"
-            } transition-all duration-300`}
-          >
-            {menuItems.map((item, index) => (
-              <button
-                key={item.label}
-                onClick={item.action}
-                className={`w-10 h-10 rounded-full bg-background border-2 ${
-                  item.borderColor || "border-border"
-                } hover:bg-muted flex items-center justify-center shadow-md transition-all duration-200 ${
-                  menuOpen ? "translate-x-0" : "-translate-x-4"
-                }`}
-                style={{
-                  transitionDelay: menuOpen ? `${index * 75}ms` : "0ms",
-                  opacity: menuOpen ? 1 : 0,
-                }}
-                title={item.label}
-              >
-                <item.icon className={`h-4 w-4 ${item.color || ""}`} />
-              </button>
-            ))}
+            {/* 4. Numbered Rewrite Ledger */}
+            <section aria-label="Recommended edits" className="panels">
+              <div className="px-5 py-4 flex items-center justify-between">
+                <h2 className="!text-xl">Recommended line edits</h2>
+                <span className="measured text-muted-ink">
+                  {result.recommendations.length} items
+                </span>
+              </div>
+
+              {result.recommendations.map((rec, idx) => (
+                <div
+                  key={idx}
+                  className="px-5 py-4 grid grid-cols-12 gap-3 items-baseline text-sm"
+                >
+                  <span className="col-span-2 sm:col-span-1 measured text-person">
+                    {String(idx + 1).padStart(2, "0")}
+                  </span>
+                  <p className="col-span-10 sm:col-span-11 text-[var(--color-ink)] leading-relaxed">
+                    {rec}
+                  </p>
+                </div>
+              ))}
+            </section>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

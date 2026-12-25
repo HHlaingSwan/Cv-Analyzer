@@ -1,30 +1,28 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getAnalyses, deleteAnalysis } from "../analyze/actions";
-import { ArrowLeft, Trash2, Plus, Calendar, TrendingUp } from "lucide-react";
 import toast from "react-hot-toast";
+import { Header } from "@/components/header";
 import { useAuth } from "@/hooks/use-auth";
+
+interface AnalysisSummary {
+  id: string;
+  job_title: string;
+  job_description: string;
+  overall_score: number;
+  created_at: string;
+}
 
 export default function AnalysesPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
-  const [analyses, setAnalyses] = useState<any[]>([]);
+  const [analyses, setAnalyses] = useState<AnalysisSummary[]>([]);
+  const [maxLimit, setMaxLimit] = useState(10);
   const [loading, setLoading] = useState(true);
-
-  const loadAnalyses = async () => {
-    try {
-      const data = await getAnalyses();
-      setAnalyses(data);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to load analyses",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -33,164 +31,255 @@ export default function AnalysesPage() {
   }, [isAuthenticated, isLoading, router]);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadAnalyses();
-    }
+    if (!isAuthenticated) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/analyses", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          analyses?: AnalysisSummary[];
+          maxLimit?: number;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load analyses.");
+        }
+        if (!cancelled) {
+          setAnalyses(data.analyses ?? []);
+          if (typeof data.maxLimit === "number") {
+            setMaxLimit(data.maxLimit);
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(
+            error instanceof Error ? error.message : "Failed to load analyses.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return null;
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this analysis?")) return;
+  const handleDelete = async (id: string, title: string) => {
+    if (!window.confirm(`Delete “${title}” and its stored PDF file?`)) return;
 
+    setDeletingId(id);
     try {
-      await deleteAnalysis(id);
-      toast.success("Analysis deleted");
-      loadAnalyses();
+      const res = await fetch(`/api/analyses/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete analysis.");
+      }
+      toast.success("Record and PDF deleted.");
+      setAnalyses((prev) => prev.filter((item) => item.id !== id));
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to delete analysis",
+        error instanceof Error ? error.message : "Failed to delete analysis.",
       );
+    } finally {
+      setDeletingId(null);
     }
   };
 
-  const getScoreColor = (score: number) => {
-    if (score >= 90)
-      return "text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-950/30";
-    if (score >= 75)
-      return "text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/30";
-    if (score >= 60)
-      return "text-yellow-600 dark:text-yellow-400 bg-yellow-100 dark:bg-yellow-950/30";
-    if (score >= 40)
-      return "text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-950/30";
-    return "text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/30";
+  const formatDate = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toISOString().slice(0, 10);
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+  const scoreToneClass = (score: number) => {
+    if (score >= 75) return "text-ok";
+    if (score >= 50) return "text-person";
+    return "text-bad";
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" />
-      </div>
-    );
-  }
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? analyses.filter(
+        (a) =>
+          a.job_title.toLowerCase().includes(normalizedQuery) ||
+          a.job_description.toLowerCase().includes(normalizedQuery),
+      )
+    : analyses;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => router.push("/")}
-              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to Home
-            </button>
-            <button
-              onClick={() => router.push("/analyze")}
-              className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4 rounded-lg font-semibold text-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <Plus className="h-4 w-4" />
-              New Analysis
-            </button>
-          </div>
-        </div>
-      </div>
+    <div className="min-h-screen flex flex-col">
+      <Header />
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground dark:text-white mb-2">
-            Analysis History
-          </h1>
-          <p className="text-muted-foreground">
-            View and manage your past CV analyses
-          </p>
-        </div>
-
-        {analyses.length === 0 ? (
-          <div className="text-center py-16">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-muted mb-4">
-              <TrendingUp className="h-8 w-8 text-muted-foreground" />
-            </div>
-            <h3 className="text-lg font-semibold text-foreground dark:text-white mb-2">
-              No analyses yet
-            </h3>
-            <p className="text-muted-foreground mb-6">
-              Start by analyzing your first CV
+      <main className="flex-1 hm-container py-12 space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[var(--color-rule)]">
+          <div className="space-y-2">
+            <h1 className="!text-[var(--text-section)]">Saved evaluations</h1>
+            <p className="text-sm text-muted-ink">
+              Up to {maxLimit} records per account. Deleting a row removes its
+              PDF from disk.
             </p>
-            <button
-              onClick={() => router.push("/analyze")}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground h-10 px-6 rounded-lg font-semibold text-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
-            >
-              Analyze Your CV
-            </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {analyses.map((analysis) => (
-              <div
-                key={analysis.id}
-                className="bg-card rounded-xl border border-border overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group"
-                onClick={() => router.push(`/analyze/${analysis.id}`)}
-              >
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-foreground dark:text-white mb-1">
-                        {analysis.job_title}
-                      </h3>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Calendar className="h-3 w-3" />
-                        {formatDate(analysis.created_at)}
-                      </div>
-                    </div>
-                    <div
-                      className={`px-3 py-1 rounded-full text-sm font-bold ${getScoreColor(
-                        analysis.overall_score,
-                      )}`}
-                    >
-                      {analysis.overall_score}
-                    </div>
-                  </div>
 
-                  <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
-                    {analysis.job_description}
-                  </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="measured text-instrument">
+              {String(analyses.length).padStart(2, "0")} /{" "}
+              {String(maxLimit).padStart(2, "0")} slots
+            </span>
+            <Link href="/analyze" className="c-btn c-btn--primary">
+              New evaluation
+            </Link>
+          </div>
+        </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t border-border">
-                    <span className="text-xs text-muted-foreground">
-                      Click to view details
-                    </span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete(analysis.id);
-                      }}
-                      className="p-2 rounded-lg hover:bg-destructive/10 transition-colors opacity-0 group-hover:opacity-100"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
+        {!loading && analyses.length > 0 && (
+          <div className="max-w-xs">
+            <label htmlFor="history-filter" className="sr-only">
+              Filter saved evaluations
+            </label>
+            <input
+              id="history-filter"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by role or keyword…"
+              className="c-input !min-h-10 !text-sm"
+            />
           </div>
         )}
-      </div>
+
+        {loading ? (
+          <div className="py-16">
+            <p className="measured text-muted-ink">Loading records…</p>
+          </div>
+        ) : analyses.length === 0 ? (
+          <div className="panels max-w-lg">
+            <div className="p-7 space-y-4">
+              <h2 className="!text-xl">No evaluations recorded</h2>
+              <p className="text-sm text-muted-ink">
+                Run your first check against a job posting to store the diff and
+                PDF preview here.
+              </p>
+              <div>
+                <Link href="/analyze" className="c-btn c-btn--primary">
+                  Analyze a CV
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+          <p className="text-sm text-muted-ink py-8">
+            No records match “{query}”.
+          </p>
+        ) : (
+          /* Full-width ruled table: sentence-case heads, horizontal rules only */
+          <div className="w-full">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[var(--color-rule-2)] text-sm text-muted-ink">
+                  <th className="py-3 pr-4 font-medium whitespace-nowrap">
+                    Role
+                  </th>
+                  <th className="hidden md:table-cell py-3 px-4 font-medium whitespace-nowrap">
+                    Posting excerpt
+                  </th>
+                  <th className="hidden sm:table-cell py-3 px-4 font-medium whitespace-nowrap">
+                    Recorded
+                  </th>
+                  <th className="py-3 px-4 font-medium whitespace-nowrap text-right">
+                    Score
+                  </th>
+                  <th className="py-3 pl-4 font-medium whitespace-nowrap text-right">
+                    Action
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((analysis) => (
+                  <tr
+                    key={analysis.id}
+                    className="border-b border-[var(--color-rule)] hover:bg-[var(--color-paper-2)] transition-colors"
+                  >
+                    <td className="py-4 pr-4 align-middle max-w-56 sm:max-w-xs">
+                      <Link
+                        href={`/analyze/${analysis.id}`}
+                        className="font-medium text-[var(--color-ink)] c-link block truncate"
+                      >
+                        {analysis.job_title}
+                      </Link>
+                      <span className="sm:hidden measured text-xs text-muted-ink block mt-0.5">
+                        {formatDate(analysis.created_at)}
+                      </span>
+                    </td>
+
+                    <td className="hidden md:table-cell py-4 px-4 align-middle max-w-md">
+                      <p className="text-sm text-muted-ink truncate">
+                        {analysis.job_description}
+                      </p>
+                    </td>
+
+                    <td className="hidden sm:table-cell py-4 px-4 align-middle whitespace-nowrap">
+                      <time
+                        dateTime={analysis.created_at}
+                        className="measured text-instrument"
+                      >
+                        {formatDate(analysis.created_at)}
+                      </time>
+                    </td>
+
+                    <td className="py-4 px-4 align-middle whitespace-nowrap text-right">
+                      <span
+                        className={`measured ${scoreToneClass(
+                          analysis.overall_score,
+                        )}`}
+                      >
+                        {analysis.overall_score} / 100
+                      </span>
+                    </td>
+
+                    <td className="py-4 pl-4 align-middle whitespace-nowrap text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <Link
+                          href={`/analyze/${analysis.id}`}
+                          className="c-btn h-9 min-h-9 px-3"
+                        >
+                          Open
+                        </Link>
+                        <button
+                          type="button"
+                          disabled={deletingId === analysis.id}
+                          onClick={() =>
+                            handleDelete(analysis.id, analysis.job_title)
+                          }
+                          aria-label={`Delete evaluation for ${analysis.job_title}`}
+                          className="c-btn h-9 min-h-9 px-3"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

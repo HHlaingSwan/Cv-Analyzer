@@ -1,116 +1,91 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, CheckCircle2, Upload, Sparkles } from "lucide-react";
 
 interface AnalysisProgressProps {
-  onComplete: (analysisId: string) => void;
   isAnalyzing: boolean;
 }
 
-const steps = [
-  { id: 1, label: "Uploading CV...", icon: Upload },
-  { id: 2, label: "Reading and analyzing CV...", icon: Sparkles },
-  { id: 3, label: "Generating insights...", icon: CheckCircle2 },
+const STEPS = [
+  { id: "1", label: "Extract plain text from uploaded PDF in Go" },
+  { id: "2", label: "Compare resume evidence against job posting" },
+  { id: "3", label: "Validate JSON schema and commit record" },
 ];
 
-export function AnalysisProgress({
-  onComplete,
-  isAnalyzing,
-}: AnalysisProgressProps) {
-  const [currentStep, setCurrentStep] = useState(0);
+export function AnalysisProgress({ isAnalyzing }: AnalysisProgressProps) {
+  const [stepProgress, setStepProgress] = useState(0);
+  const currentStep = isAnalyzing ? stepProgress : 0;
 
   useEffect(() => {
     if (!isAnalyzing) {
-      setCurrentStep(0);
       return;
     }
 
-    const intervals = [2000, 3000, 4000, 2000];
-    let totalDelay = 0;
+    const t0 = window.setTimeout(() => setStepProgress(0), 0);
+    const t1 = window.setTimeout(() => setStepProgress(1), 1800);
+    const t2 = window.setTimeout(() => setStepProgress(2), 4800);
 
-    intervals.forEach((delay, index) => {
-      totalDelay += delay;
-      setTimeout(() => {
-        if (index < steps.length - 1) {
-          setCurrentStep(index + 1);
-        }
-      }, totalDelay);
-    });
-
-    // Simulate completion after all steps
-    setTimeout(() => {
-      // This would normally receive the actual analysisId from the parent
-      onComplete("pending");
-    }, totalDelay);
-  }, [isAnalyzing, onComplete]);
+    return () => {
+      window.clearTimeout(t0);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isAnalyzing]);
 
   if (!isAnalyzing) return null;
 
   return (
-    <div className="flex flex-col items-center justify-center py-16 px-4">
-      <div className="w-full max-w-md space-y-8">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 animate-spin mx-auto text-primary mb-4" />
-          <h2 className="text-2xl font-bold text-foreground dark:text-white mb-2">
-            Analyzing Your CV
-          </h2>
-          <p className="text-muted-foreground">
-            Please wait while we process your CV...
-          </p>
+    <div
+      className="min-h-[70vh] flex flex-col items-center justify-center py-16 px-4"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="panels w-full max-w-lg">
+        <div className="px-5 py-4 flex items-center justify-between gap-4">
+          <h2 className="!text-lg">Running evaluation</h2>
+          <span className="measured text-person">in progress…</span>
         </div>
 
-        <div className="space-y-4">
-          {steps.map((step, index) => {
-            const StepIcon = step.icon;
-            const isCompleted = index < currentStep;
-            const isCurrent = index === currentStep;
-            const isPending = index > currentStep;
+        {STEPS.map((step, index) => {
+          const isCompleted = index < currentStep;
+          const isCurrent = index === currentStep;
 
-            return (
-              <div
-                key={step.id}
-                className={`flex items-center gap-4 p-4 rounded-lg transition-all ${
-                  isCompleted
-                    ? "bg-green-50 dark:bg-green-950/20"
-                    : isCurrent
-                      ? "bg-primary/10 dark:bg-primary/20"
-                      : "bg-muted/50"
+          return (
+            <div
+              key={step.id}
+              className={`px-5 py-3.5 grid grid-cols-12 gap-3 items-baseline text-sm ${
+                isCompleted ? "row-plus" : isCurrent ? "" : "cell-deep"
+              }`}
+            >
+              <span className="col-span-1 measured text-muted-ink">
+                {step.id}
+              </span>
+              <span
+                className={`col-span-8 ${
+                  isCompleted || isCurrent
+                    ? "text-[var(--color-ink)]"
+                    : "text-muted-ink"
                 }`}
               >
-                <div
-                  className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${
-                    isCompleted
-                      ? "bg-green-500 text-white"
-                      : isCurrent
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground"
-                  }`}
-                >
-                  {isCompleted ? (
-                    <CheckCircle2 className="h-5 w-5" />
-                  ) : isCurrent ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                  ) : (
-                    <StepIcon className="h-5 w-5" />
-                  )}
-                </div>
-                <div className="flex-1">
-                  <p
-                    className={`font-medium ${
-                      isCompleted
-                        ? "text-green-700 dark:text-green-400"
-                        : isCurrent
-                          ? "text-foreground dark:text-white"
-                          : "text-muted-foreground"
-                    }`}
-                  >
-                    {step.label}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
+                {step.label}
+              </span>
+              <span
+                className={`col-span-3 text-right measured ${
+                  isCompleted
+                    ? "text-ok"
+                    : isCurrent
+                      ? "text-person"
+                      : "text-muted-ink"
+                }`}
+              >
+                {isCompleted ? "done" : isCurrent ? "active" : "queued"}
+              </span>
+            </div>
+          );
+        })}
+
+        <div className="px-5 py-3 text-xs text-muted-ink">
+          Wait time depends on your selected model, usually 5 to 20 seconds.
         </div>
       </div>
     </div>
